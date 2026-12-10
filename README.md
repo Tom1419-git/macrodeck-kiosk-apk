@@ -10,10 +10,10 @@ Pas de navigateur, pas de barre système, pas d'application payante.
 [![Version](https://img.shields.io/github/v/release/Tom1419-git/macrodeck-kiosk-apk?label=version&color=7C5CFF)](https://github.com/Tom1419-git/macrodeck-kiosk-apk/releases)
 [![Téléchargements](https://img.shields.io/github/downloads/Tom1419-git/macrodeck-kiosk-apk/total?label=t%C3%A9l%C3%A9chargements&color=22D3EE)](https://github.com/Tom1419-git/macrodeck-kiosk-apk/releases)
 [![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](#-compatibilité)
-[![APK](https://img.shields.io/badge/APK-46%20Ko-FACC15)](https://github.com/Tom1419-git/macrodeck-kiosk-apk/releases/download/v1.4/MacroDeckKiosk.apk)
+[![APK](https://img.shields.io/badge/APK-46%20Ko-FACC15)](https://github.com/Tom1419-git/macrodeck-kiosk-apk/releases/download/v1.7/MacroDeckKiosk.apk)
 [![Licence](https://img.shields.io/github/license/Tom1419-git/macrodeck-kiosk-apk?color=34D399)](LICENSE)
 
-**[⬇ Télécharger l'APK (v1.4)](https://github.com/Tom1419-git/macrodeck-kiosk-apk/releases/download/v1.5/MacroDeckKiosk.apk)** ·
+**[⬇ Télécharger l'APK (v1.7)](https://github.com/Tom1419-git/macrodeck-kiosk-apk/releases/download/v1.7/MacroDeckKiosk.apk)** ·
 [Releases](https://github.com/Tom1419-git/macrodeck-kiosk-apk/releases) ·
 [Installation](#-installation) ·
 [Écran lié au PC](#-écran-lié-au-pc-option) ·
@@ -60,7 +60,7 @@ de Macro Deck — mêmes widgets, mêmes icônes, mêmes dossiers — mais on ne
 
 ## 📦 Installation
 
-1. Télécharger **[MacroDeckKiosk.apk](https://github.com/Tom1419-git/macrodeck-kiosk-apk/releases/download/v1.4/MacroDeckKiosk.apk)**.
+1. Télécharger **[MacroDeckKiosk.apk](https://github.com/Tom1419-git/macrodeck-kiosk-apk/releases/download/v1.7/MacroDeckKiosk.apk)**.
 2. Sur la tablette, ouvrir le fichier depuis **Fichiers → Téléchargements** et autoriser
    « Installer des applis inconnues » pour l'app Fichiers si demandé.
 3. Lancer **Macro Deck**, saisir l'adresse du PC (par exemple `192.168.1.50:8193`), puis
@@ -114,11 +114,12 @@ verrouiller l'écran (`lockNow`).
 
 Côté PC, l'app n'installe rien. Si Macro Deck s'arrête (plantage, fermeture par erreur),
 le deck reste noir : le script [`tools/guard_host.ps1`](tools/guard_host.ps1) le relance et
-cache sa fenêtre. Il est lancé par la tâche planifiée **« Macro Deck - garde »** (toutes
+cache sa fenêtre. Il est lancé sans aucune fenêtre par `wscript.exe` via
+[`tools/guard_host.vbs`](tools/guard_host.vbs), depuis la tâche planifiée **« Macro Deck - garde »** (toutes
 les 5 min), à créer une fois :
 
 ```powershell
-schtasks /create /tn "Macro Deck - garde" /sc minute /mo 5 /tr "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\chemin\vers\tools\guard_host.ps1" /f
+schtasks /create /tn "Macro Deck - garde" /sc minute /mo 5 /tr "wscript.exe \"C:\chemin\vers\tools\guard_host.vbs\"" /f
 ```
 
 ## 🤖 Guide d'installation
@@ -189,6 +190,7 @@ docs/PROMPT-INSTALLATION.md      installation assistée par un agent IA
 res/                             icônes, thème, configuration réseau, politique admin
 tools/make_icons.py              génère les icônes (Pillow)
 tools/guard_host.ps1             (PC) relance Macro Deck s'il s'est arrêté
+tools/guard_host.vbs             (PC) lance le garde-fou sans fenêtre
 build.sh                         compilation + signature, sans Gradle
 MacroDeckKiosk.apk               APK signé, prêt à installer
 ```
