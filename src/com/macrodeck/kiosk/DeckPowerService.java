@@ -17,19 +17,21 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.util.Log;
 
-import java.net.HttpURLConnection;
-import java.net.URL;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.URI;
 
 /**
  * Lie l'écran de la tablette à l'état du PC.
  *
- * Sonde l'adresse du deck toutes les 4 s, même écran éteint (service au premier plan
+ * Sonde l'adresse du deck toutes les 1,5 s, même écran éteint (service au premier plan
  * + verrou CPU partiel) :
  *
  * - le PC répond de nouveau (démarrage, sortie de veille) → réveil de l'écran et
  *   rechargement du deck ;
- * - le PC ne répond plus pendant ~20 s (arrêt, veille, hibernation) → extinction de
+ * - le PC ne répond plus pendant ~5 s (arrêt, veille, hibernation) → extinction de
  *   l'écran, immédiate si l'app est administrateur de l'appareil, sinon au bout du
  *   délai de veille du système.
  *
@@ -40,6 +42,7 @@ public class DeckPowerService extends Service {
 
     static final String CHANNEL_ID = "kiosk";
     static final int NOTIFICATION_ID = 42;
+    static final String TAG = "DeckPower";
 
     /** Dernier état connu du PC, lisible par l'activité (même processus). */
     static volatile boolean pcOnline = true;
@@ -47,9 +50,12 @@ public class DeckPowerService extends Service {
     static volatile boolean sleeping = false;
 
     private static final String REVIVE_ACTION = "com.macrodeck.kiosk.REVIVE";
-    private static final long POLL_MS = 4000;
-    private static final long OFF_DELAY_MS = 20000;
-    private static final int TIMEOUT_MS = 2500;
+    // Sonde TCP toutes les 1,5 s et 4 s de marge : l'écran s'éteint ~6 s après la
+    // coupure du PC. Une sonde HTTP mettait 6 s de plus à chaque échec (connexions
+    // gardées en réserve et nouvel essai automatique), d'où les 26 s du premier réglage.
+    private static final long POLL_MS = 1500;
+    private static final long OFF_DELAY_MS = 4000;
+    private static final int TIMEOUT_MS = 1000;
     private static final long REVIVE_MS = 10 * 60 * 1000L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -80,19 +86,24 @@ public class DeckPowerService extends Service {
             releaseCpu();
             return;
         }
+        if (!known) {
+            Log.i(TAG, "surveillance du PC active (" + deckUrl() + ")");
+        }
         holdCpu();
         probe();
     }
 
-    /** Option de l'app : lier l'écran de la tablette à l'état du PC (activée par défaut). */
+    /**
+     * Option de l'app : lier l'écran de la tablette à l'état du PC (activée par défaut).
+     *
+     * Aucune autorisation n'est exigée ici : le rallumage passe par un verrou d'écran
+     * et par l'activité kiosque, qui s'affiche par-dessus le verrouillage (version 1.5).
+     * Avant, l'absence de « Afficher par-dessus les autres applis » mettait toute la
+     * surveillance en pause : l'écran ne s'allumait plus ni ne s'éteignait.
+     */
     private boolean linked() {
-        if (!getSharedPreferences("kiosk", MODE_PRIVATE)
-                .getBoolean(MainActivity.KEY_POWER_LINK, true)) {
-            return false;
-        }
-        // Sans « Afficher par-dessus les autres applis », Android 10+ interdit de
-        // rallumer l'écran depuis l'arrière-plan : mieux vaut ne pas l'éteindre.
-        return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this);
+        return getSharedPreferences("kiosk", MODE_PRIVATE)
+                .getBoolean(MainActivity.KEY_POWER_LINK, true);
     }
 
     private void holdCpu() {
@@ -172,23 +183,33 @@ public class DeckPowerService extends Service {
         }).start();
     }
 
+    /**
+     * Vrai si le port du deck accepte une connexion : c'est tout ce qu'il faut savoir.
+     *
+     * Une simple poignée de main TCP, sans requête HTTP : pas de connexion gardée en
+     * réserve, pas de nouvel essai automatique, donc un échec est connu tout de suite
+     * (l'ancienne sonde HTTP mettait jusqu'à 6 s à rendre la main).
+     */
     private static boolean reachable(String base) {
-        HttpURLConnection conn = null;
+        Socket socket = null;
         try {
-            URL target = new URL(base + "/");
-            conn = (HttpURLConnection) target.openConnection();
-            conn.setConnectTimeout(TIMEOUT_MS);
-            conn.setReadTimeout(TIMEOUT_MS);
-            conn.setUseCaches(false);
-            conn.setRequestProperty("Connection", "close");
-            int code = conn.getResponseCode();
-            // 200 = deck servi ; 401 = page de connexion Macro Deck : le PC est vivant.
-            return code > 0 && code < 500;
+            URI uri = new URI(base);
+            String host = uri.getHost();
+            if (host == null) {
+                return false;
+            }
+            int port = uri.getPort() > 0 ? uri.getPort() : 80;
+            socket = new Socket();
+            socket.connect(new InetSocketAddress(host, port), TIMEOUT_MS);
+            return true;
         } catch (Exception e) {
             return false;
         } finally {
-            if (conn != null) {
-                conn.disconnect();
+            if (socket != null) {
+                try {
+                    socket.close();
+                } catch (Exception ignored) {
+                }
             }
         }
     }
@@ -225,6 +246,7 @@ public class DeckPowerService extends Service {
 
     /** Le PC répond de nouveau : réveil de l'écran et relance du deck. */
     private void wakeTablet() {
+        Log.i(TAG, "PC de retour : rallumage de l'ecran");
         sleeping = false;
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         try {
@@ -236,6 +258,13 @@ public class DeckPowerService extends Service {
             }
         } catch (Exception ignored) {
         }
+        // L'activité kiosque est toujours au premier plan et s'affiche par-dessus le
+        // verrouillage (showWhenLocked) : le verrou ci-dessus suffit à rallumer l'écran
+        // et à remettre le deck devant. Le startActivity n'est qu'un secours quand le
+        // système autorise déjà le démarrage depuis l'arrière-plan.
+        if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
+            return;
+        }
         Intent open = new Intent(this, MainActivity.class);
         open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -244,8 +273,6 @@ public class DeckPowerService extends Service {
         try {
             startActivity(open);
         } catch (Exception ignored) {
-            // Android 10+ refuse un démarrage d'activité en arrière-plan sans
-            // l'autorisation « Afficher par-dessus les autres applis ».
         }
     }
 
@@ -264,6 +291,8 @@ public class DeckPowerService extends Service {
         ComponentName admin = new ComponentName(this, KioskAdmin.class);
         if (dpm != null && dpm.isAdminActive(admin)) {
             try {
+                Log.i(TAG, "PC muet depuis " + (OFF_DELAY_MS / 1000)
+                        + " s : extinction de l'ecran");
                 dpm.lockNow();
                 return;
             } catch (Exception ignored) {

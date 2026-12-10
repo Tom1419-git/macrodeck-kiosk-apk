@@ -75,38 +75,51 @@ Activée par défaut, débrayable dans l'app : sur l'écran d'adresse, le bouton
 **« Écran lié au PC : activé / désactivé »**. Elle répond à une envie simple — allumer le
 PC allume la tablette, éteindre le PC éteint la tablette — sans rien installer sur le PC.
 
-**Comment ça marche.** Un service au premier plan sonde `http://<pc>:8193/` toutes les 4 s
-avec un verrou CPU partiel, donc aussi écran éteint. Dès que le PC ne répond plus pendant
-~20 s (arrêt, veille, hibernation), l'écran s'éteint ; dès qu'il répond de nouveau
-(démarrage de Windows + Macro Deck), l'écran se rallume et le deck se recharge.
+**Comment ça marche.** Un service au premier plan essaie d'ouvrir une connexion sur
+`http://<pc>:8193` toutes les 1,5 s, avec un verrou CPU partiel, donc aussi écran éteint.
+Dès que le PC ne répond plus pendant 4 s (arrêt, veille, hibernation), l'écran s'éteint —
+en 8 s environ, mesuré ; dès qu'il répond de nouveau (démarrage de Windows + Macro Deck),
+l'écran se rallume et le deck se recharge.
 
-**Trois autorisations, une seule fois**, depuis l'écran d'adresse :
+Le rallumage ne demande **aucune autorisation spéciale** : l'app prend un verrou d'écran
+et l'activité s'affiche par-dessus l'écran de verrouillage (`setShowWhenLocked`). Avant la
+1.7, l'absence de « Afficher par-dessus les autres applis » mettait toute la surveillance
+en pause : l'écran ne s'allumait plus ni ne s'éteignait avec le PC.
+
+**Deux autorisations, une seule fois**, depuis l'écran d'adresse :
 
 | Bouton | Sans lui |
 | --- | --- |
-| **Autoriser l'allumage auto** (afficher par-dessus les autres applis) | L'option reste sans effet : Android 10+ interdit de rallumer l'écran depuis l'arrière-plan. L'app ne dort donc jamais si elle ne peut pas se réveiller. |
 | **Activer l'extinction auto** (administrateur, politique `force-lock` uniquement) | L'écran s'éteint au bout du délai de veille système au lieu de s'éteindre immédiatement. |
 | **Batterie : aucune restriction** | HyperOS peut tuer le service pendant la nuit : le PC redémarrerait sans rallumer la tablette. |
 
 En ligne de commande (voir [`docs/PROMPT-INSTALLATION.md`](docs/PROMPT-INSTALLATION.md)) :
 
 ```bash
-adb shell appops set com.macrodeck.kiosk SYSTEM_ALERT_WINDOW allow
 adb shell dpm set-active-admin com.macrodeck.kiosk/.KioskAdmin
 adb shell dumpsys deviceidle whitelist +com.macrodeck.kiosk
+adb shell appops set com.macrodeck.kiosk 10007 allow   # HyperOS : demarrage apres boot
+adb shell appops set com.macrodeck.kiosk 10008 allow   # HyperOS : demarrage auto
+adb shell appops set com.macrodeck.kiosk 10021 allow   # HyperOS : activite en arriere-plan
 adb shell am start -n com.macrodeck.kiosk/.MainActivity --ez power_link false
 ```
 
 Aucune donnée n'est effaçable par cette app : l'administrateur sert uniquement à
 verrouiller l'écran (`lockNow`).
 
-> [!WARNING]
-> Une **mise à jour de l'APK** peut réinitialiser l'autorisation « Afficher par-dessus
-> les autres applis » (constaté sous HyperOS). Dans ce cas l'option se met en veille pour
-> ne pas éteindre un écran qu'elle ne saurait pas rallumer, et l'app le signale au
-> lancement. Les trois boutons de l'écran d'adresse affichent l'état réel (« Allumage
-> auto : autorisé » quand tout est bon). En ligne de commande :
-> `adb shell appops set com.macrodeck.kiosk SYSTEM_ALERT_WINDOW allow`.
+> [!NOTE]
+> Depuis la **1.7**, une mise à jour de l'APK ou une remise à zéro des autorisations ne
+> peut plus casser l'écran lié au PC : plus aucune autorisation n'est nécessaire pour
+> rallumer l'écran. Les deux boutons de l'écran d'adresse affichent l'état réel.
+
+Côté PC, l'app n'installe rien. Si Macro Deck s'arrête (plantage, fermeture par erreur),
+le deck reste noir : le script [`tools/guard_host.ps1`](tools/guard_host.ps1) le relance et
+cache sa fenêtre. Il est lancé par la tâche planifiée **« Macro Deck - garde »** (toutes
+les 5 min), à créer une fois :
+
+```powershell
+schtasks /create /tn "Macro Deck - garde" /sc minute /mo 5 /tr "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\chemin\vers\tools\guard_host.ps1" /f
+```
 
 ## 🤖 Guide d'installation
 
@@ -133,7 +146,9 @@ L'app se relance seule au démarrage de la tablette.
 > Sur **Xiaomi / Redmi / POCO (MIUI, HyperOS)**, l'autorisation est obligatoire, sinon le
 > système bloque le broadcast de démarrage :
 > **Paramètres → Applications → Gérer les applications → Macro Deck → Démarrage auto**,
-> puis **Batterie → Aucune restriction**.
+> puis **Batterie → Aucune restriction**. Par adb :
+> `adb shell appops set com.macrodeck.kiosk 10008 allow` (10008 = démarrage auto chez
+> MIUI / HyperOS).
 
 Sur les autres marques, rien à faire au-delà de l'installation. Android 10+ peut aussi
 demander « Autoriser le démarrage en arrière-plan » : accepter.
@@ -173,6 +188,7 @@ src/com/macrodeck/kiosk/
 docs/PROMPT-INSTALLATION.md      installation assistée par un agent IA
 res/                             icônes, thème, configuration réseau, politique admin
 tools/make_icons.py              génère les icônes (Pillow)
+tools/guard_host.ps1             (PC) relance Macro Deck s'il s'est arrêté
 build.sh                         compilation + signature, sans Gradle
 MacroDeckKiosk.apk               APK signé, prêt à installer
 ```
@@ -187,6 +203,11 @@ MacroDeckKiosk.apk               APK signé, prêt à installer
 
 ## 🕒 Versions
 
+- **1.7** — écran lié au PC sans aucune autorisation spéciale : le deck revient
+  par-dessus l'écran de verrouillage, une mise à jour ou un reset d'autorisation ne casse
+  plus la veille. Extinction en ~8 s (sonde TCP au lieu de HTTP). Journal de diagnostic :
+  `adb logcat -s DeckPower`.
+- **1.6** — extinction plus rapide (délai d'extinction ramené de 20 s à 6 s).
 - **1.5** — identifiant d'application neutre (`com.macrodeck.kiosk`) : plus rien de personnel
   dans le paquet. Changer d'identifiant installe une **nouvelle app** : désinstaller la
   1.4 avant d'installer celle-ci.

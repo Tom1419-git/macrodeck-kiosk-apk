@@ -171,6 +171,15 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // Le deck doit rester devant, même après une extinction par lockNow() : sinon
+        // la tablette se rallume sur l'écran de verrouillage au lieu du deck.
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(true);
+            setTurnScreenOn(true);
+        } else {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                    | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
+        }
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(BG);
@@ -405,11 +414,6 @@ public class MainActivity extends Activity {
                 12, MUTED, true);
         box.addView(permHint, margin(-2, 18));
 
-        Button wakeGrant = button(overlayOk()
-                ? "Allumage auto : autorisé"
-                : "Autoriser l'allumage auto", CARD, TEXT);
-        box.addView(wakeGrant, margin(dp(420), 10));
-
         Button offGrant = button(adminOk()
                 ? "Extinction auto : activée"
                 : "Activer l'extinction auto", CARD, TEXT);
@@ -434,12 +438,6 @@ public class MainActivity extends Activity {
                 }
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_URL, url).apply();
                 load(url);
-            }
-        });
-        wakeGrant.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                openOverlaySettings();
             }
         });
         offGrant.setOnClickListener(new View.OnClickListener() {
@@ -565,13 +563,6 @@ public class MainActivity extends Activity {
 
     /** Le PC répond de nouveau : écran rallumé, deck rechargé. */
     private void wakeUp() {
-        if (Build.VERSION.SDK_INT >= 27) {
-            setShowWhenLocked(true);
-            setTurnScreenOn(true);
-        } else {
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-                    | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED);
-        }
         try {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
             if (pm != null) {
@@ -639,10 +630,6 @@ public class MainActivity extends Activity {
         applyPowerIntent(intent);
     }
 
-    private boolean overlayOk() {
-        return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this);
-    }
-
     private boolean adminOk() {
         DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
         return dpm != null && dpm.isAdminActive(new ComponentName(this, KioskAdmin.class));
@@ -653,29 +640,13 @@ public class MainActivity extends Activity {
         return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
     }
 
-    /** Prévient si l'option est active alors qu'une autorisation manque. */
+    /** Prévient si l'option est active alors que l'extinction immédiate manque. */
     private void checkPowerPermissions() {
         boolean on = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_POWER_LINK, true);
-        if (!on || Build.VERSION.SDK_INT < 23) {
+        if (!on || adminOk()) {
             return;
         }
-        if (!overlayOk()) {
-            // Cas typique : l'appop est réinitialisée à chaque mise à jour de l'APK.
-            toast("Écran lié au PC : autorise « Afficher par-dessus les autres applis »");
-        }
-    }
-
-    private void openOverlaySettings() {
-        if (Build.VERSION.SDK_INT >= 23 && Settings.canDrawOverlays(this)) {
-            toast("Déjà autorisé : la tablette peut se rallumer seule");
-            return;
-        }
-        try {
-            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:" + getPackageName())));
-        } catch (Exception e) {
-            toast("Paramètres → Applications → Accès spéciaux");
-        }
+        toast("Écran lié au PC : active « Extinction auto » pour une extinction immédiate");
     }
 
     private void openAdminSettings() {

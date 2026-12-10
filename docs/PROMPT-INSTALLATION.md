@@ -63,23 +63,25 @@ Règles :
 
 4. Autorisations (une seule fois, nécessaires à l'option « écran lié au PC »)
    - Notifications : `adb shell pm grant com.macrodeck.kiosk android.permission.POST_NOTIFICATIONS`
-   - Rallumage de l'écran : `adb shell appops set com.macrodeck.kiosk SYSTEM_ALERT_WINDOW allow`
-     (ou sur la tablette : Paramètres → Applications → Accès spéciaux → Afficher par-dessus
-     les autres applis).
+   - Rallumage de l'écran : **aucune autorisation** depuis la 1.7 (verrou d'écran + deck
+     affiché par-dessus le verrouillage). Ne pas accorder SYSTEM_ALERT_WINDOW : elle n'est
+     plus utile et son reset ne casse plus rien.
    - Extinction immédiate : `adb shell dpm set-active-admin com.macrodeck.kiosk/.KioskAdmin`
      (si la commande refuse, m'indiquer d'utiliser le bouton « Activer l'extinction auto »
      de l'écran d'adresse — l'app n'utilise que la politique de verrouillage d'écran).
    - Batterie : `adb shell dumpsys deviceidle whitelist +com.macrodeck.kiosk`, et sur
      MIUI/HyperOS m'indiquer d'activer « Démarrage auto » (Paramètres → Applications →
-     Gérer les applications → Macro Deck) et Batterie → Aucune restriction.
+     Gérer les applications → Macro Deck) et Batterie → Aucune restriction. Par adb :
+     `adb shell appops set com.macrodeck.kiosk 10008 allow` (10007 = après boot,
+     10008 = démarrage auto, 10021 = activité en arrière-plan).
 
 5. Vérifier
    - `adb shell dumpsys window | grep mCurrentFocus` doit contenir
      `com.macrodeck.kiosk`.
    - `adb shell dumpsys power | grep mWakefulness` doit afficher `Awake`.
    - Test du lien avec le PC : couper le Wi-Fi de la tablette
-     (`adb shell svc wifi disable`), attendre ~30 s, l'écran doit passer `Asleep` ;
-     réactiver (`adb shell svc wifi enable`), attendre ~25 s, l'écran doit revenir
+     (`adb shell svc wifi disable`), attendre ~10 s, l'écran doit passer `Asleep` ;
+     réactiver (`adb shell svc wifi enable`), attendre ~15 s, l'écran doit revenir
      `Awake` avec l'app au premier plan. Remettre le Wi-Fi en état à la fin.
    - Si l'option doit rester désactivée : `adb shell am start
      -n com.macrodeck.kiosk/.MainActivity --ez power_link false`.
