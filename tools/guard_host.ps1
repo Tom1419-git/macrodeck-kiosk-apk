@@ -4,6 +4,8 @@
 #
 # Lance par la tache planifiee « Macro Deck - garde » (au logon, puis toutes les 5 min).
 # Desactiver : schtasks /delete /tn "Macro Deck - garde" /f
+# Ne jamais appeler powershell.exe directement dans la tache : une console clignote
+# toutes les 5 min a l'ecran. La tache appelle wscript.exe sur guard_host.vbs.
 #
 # Usage manuel : powershell -NoProfile -ExecutionPolicy Bypass -File guard_host.ps1
 
